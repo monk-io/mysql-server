@@ -1,0 +1,179 @@
+namespace: mysql-server
+
+db:
+  defines: runnable
+  metadata:
+    name: MySQL Server
+    description: Reusable MySQL Server component backed by the public Docker Hub mysql image. It provides a private TCP service on port 3306 with persistent storage and is intended to be inherited by applications or stacks that supply credential values from Monk secrets.
+    tags: database, mysql, sql, stateful
+    website: https://www.mysql.com/
+    source: https://github.com/mysql/mysql-server
+    icon: https://labs.mysql.com/common/logos/mysql-logo.svg?v2
+  variables:
+    mysql_image_tag:
+      type: string
+      value: "8.4"
+      description: Public Docker Hub mysql image tag to run.
+    mysql_database_name:
+      type: string
+      value: app
+      env: MYSQL_DATABASE
+      description: Initial database created by the MySQL container on first boot.
+    mysql_database_user:
+      type: string
+      value: app_user
+      env: MYSQL_USER
+      description: Initial application user created by the MySQL container on first boot.
+    mysql_database_password:
+      type: string
+      value: ""
+      env: MYSQL_PASSWORD
+      description: Sensitive. Initial application user password; inheriting templates must set this from a Monk secret, for example secret("mysql-password").
+    mysql_root_password:
+      type: string
+      value: ""
+      env: MYSQL_ROOT_PASSWORD
+      description: Sensitive. Initial MySQL root password; inheriting templates must set this from a Monk secret, for example secret("mysql-root-password").
+  services:
+    mysql:
+      container: mysql
+      port: 3306
+      protocol: tcp
+      publish: false
+      description: Private MySQL TCP endpoint for workloads connected through Monk connections.
+  containers:
+    mysql:
+      image: mysql
+      image-tag: <- $mysql_image_tag
+      paths:
+        - <- `${volume-path}/mysql:/var/lib/mysql`
+      restart: unless-stopped
+      stop-signal: SIGTERM
+      stop-grace-period: 60s
+      logs:
+        quota: 100M
+        count: 5
+db-secure:
+  defines: runnable
+  inherits: mysql-server/db
+  metadata:
+    name: MySQL Server Secure
+    description: Production-oriented MySQL runnable that inherits the reusable component and reads the root and application passwords from Monk secrets named mysql-root-password and mysql-password when present, otherwise generating non-hardcoded credentials for unattended local proof.
+    tags: database, mysql, production, stateful
+    website: https://www.mysql.com/
+    source: https://github.com/mysql/mysql-server
+    icon: https://labs.mysql.com/common/logos/mysql-logo.svg?v2
+  permitted-secrets:
+    mysql-root-password: true
+    mysql-password: true
+  variables:
+    mysql_database_password:
+      type: string
+      value: <- secret("mysql-password") random-uuid default
+      env: MYSQL_PASSWORD
+      description: Sensitive. Initial application user password read from the mysql-password Monk secret when set; production inheritors should set that secret explicitly.
+    mysql_root_password:
+      type: string
+      value: <- secret("mysql-root-password") random-uuid default
+      env: MYSQL_ROOT_PASSWORD
+      description: Sensitive. Initial MySQL root password read from the mysql-root-password Monk secret when set; production inheritors should set that secret explicitly.
+
+db-local:
+  defines: runnable
+  inherits: mysql-server/db
+  metadata:
+    name: MySQL Server Local
+    description: Local verification flavor of the reusable MySQL component. It generates ephemeral credentials at deploy time and keeps MySQL private, making it suitable for proving the package locally without collecting required secrets.
+    tags: database, mysql, local, stateful
+    website: https://www.mysql.com/
+    source: https://github.com/mysql/mysql-server
+    icon: https://labs.mysql.com/common/logos/mysql-logo.svg?v2
+  variables:
+    mysql_database_name:
+      type: string
+      value: monk_demo
+      env: MYSQL_DATABASE
+      description: Initial database created for the local demonstration flavor.
+    mysql_database_user:
+      type: string
+      value: monk_demo
+      env: MYSQL_USER
+      description: Initial application user created for the local demonstration flavor.
+    mysql_database_password:
+      type: string
+      value: <- random-uuid
+      env: MYSQL_PASSWORD
+      description: Sensitive. Ephemeral generated application password for the local demonstration flavor; inheriting production templates should use secret("mysql-password") instead.
+    mysql_root_password:
+      type: string
+      value: <- random-uuid
+      env: MYSQL_ROOT_PASSWORD
+      description: Sensitive. Ephemeral generated root password for the local demonstration flavor; inheriting production templates should use secret("mysql-root-password") instead.
+
+adminer-local:
+  defines: runnable
+  metadata:
+    name: MySQL Adminer Local
+    description: Local-only Adminer companion used to verify the MySQL stack through a reachable HTTP endpoint. It discovers MySQL through a Monk connection and publishes only to localhost port 18080.
+    tags: database, mysql, adminer, local
+    website: https://www.adminer.org/
+  connections:
+    database:
+      runnable: mysql-server/db-local
+      service: mysql
+      description: Private Monk connection to the local MySQL service.
+  depends:
+    wait-for:
+      runnables:
+        - mysql-server/db-local
+      timeout: 300
+  variables:
+    adminer_default_server:
+      type: string
+      value: <- connection-hostname("database")
+      env: ADMINER_DEFAULT_SERVER
+      description: MySQL server hostname discovered from the Monk database connection.
+    adminer_port:
+      type: int
+      value: 18080
+      description: Non-privileged localhost host port used for local HTTP verification.
+  services:
+    http:
+      container: adminer
+      port: 8080
+      protocol: tcp
+      publish: true
+      host-port: <- $adminer_port
+      description: Local Adminer HTTP endpoint for verification and database administration.
+  containers:
+    adminer:
+      image: adminer
+      image-tag: "4"
+      restart: unless-stopped
+      logs:
+        quota: 25M
+        count: 3
+example:
+  defines: process-group
+  metadata:
+    name: MySQL Server Example
+    description: Component composition example that inherits the reusable MySQL component through db-local and adds a local Adminer companion. It is intended for local verification and demonstrations.
+    tags: database, mysql, example, local
+    website: https://www.mysql.com/
+    source: https://github.com/mysql/mysql-server
+    icon: https://labs.mysql.com/common/logos/mysql-logo.svg?v2
+  runnable-list:
+    - mysql-server/db-local
+    - mysql-server/adminer-local
+
+stack:
+  defines: process-group
+  metadata:
+    name: MySQL Server Stack
+    description: Secure standalone MySQL stack for production-oriented deployments. It runs only the private MySQL service, persists data, and reads mysql-root-password and mysql-password Monk secrets when they are set, with non-hardcoded generated credentials for unattended local proof.
+    tags: database, mysql, production, stateful
+    website: https://www.mysql.com/
+    source: https://github.com/mysql/mysql-server
+    icon: https://labs.mysql.com/common/logos/mysql-logo.svg?v2
+  runnable-list:
+    - mysql-server/db-secure

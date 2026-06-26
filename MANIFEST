@@ -1,0 +1,3 @@
+LOAD monk/mysql-server.yaml
+
+ENTRY mysql-server/example
