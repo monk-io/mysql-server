@@ -41,12 +41,16 @@ db:
       protocol: tcp
       publish: false
       description: Private MySQL TCP endpoint for workloads connected through Monk connections.
+  volumes:
+    data:
+      kind: local
   containers:
     mysql:
       image: mysql
       image-tag: <- $mysql_image_tag
-      paths:
-        - <- `${volume-path}/mysql:/var/lib/mysql`
+      mounted-volumes:
+        data:
+          path: /var/lib/mysql
       restart: unless-stopped
       stop-signal: SIGTERM
       stop-grace-period: 60s
