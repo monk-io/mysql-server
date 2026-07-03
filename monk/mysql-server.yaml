@@ -146,6 +146,7 @@ adminer-local:
       container: adminer
       port: 8080
       protocol: tcp
+      publish: true
       host-port: <- $adminer_port
       description: Local Adminer HTTP endpoint for verification and database administration.
   containers:
